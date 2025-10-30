@@ -1,6 +1,6 @@
-# test-citrixavexclusions.ps1
+# Test-AVExclusions.ps1
 
-PowerShell-Skript zur Überprüfung von Antivirus-Ausnahmen in Windows-Umgebungen.
+PowerShell-Skript zur Überprüfung von Antivirus-Ausnahmen gegen Best-Practice-Empfehlungen in Windows-Umgebungen.
 
 ## Unterstützte AV-Programme
 - Windows Defender
@@ -10,13 +10,13 @@ PowerShell-Skript zur Überprüfung von Antivirus-Ausnahmen in Windows-Umgebunge
 ## Verwendung
 ```powershell
 # Alle AV-Programme prüfen
-.\test-citrixavexclusions.ps1
+.\Test-AVExclusions.ps1
 
 # Nur spezifisches AV-Programm
-.\test-citrixavexclusions.ps1 -AVProgram Defender
+.\Test-AVExclusions.ps1 -AVProgram Defender
 
 # Mit CSV-Export
-.\test-citrixavexclusions.ps1 -ExportToCSV
+.\Test-AVExclusions.ps1 -ExportToCSV
 ```
 
 ## Voraussetzungen
