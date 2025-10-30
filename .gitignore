@@ -1,0 +1,12 @@
+# Claude Code lokale Konfiguration
+.claude/
+
+# PowerShell
+*.ps1~
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Lokale Test-Exports
+AV_Ausnahmen_*.csv
