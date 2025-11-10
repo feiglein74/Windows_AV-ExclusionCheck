@@ -166,30 +166,86 @@ function Get-DefenderExclusions {
 
 function Get-SophosExclusions {
     Write-Host "`n=== Sophos Endpoint Ausnahmen ===" -ForegroundColor Cyan
-    
+
     $exclusions = @()
-    
+
     try {
-        # Sophos Registry-Pfade
-        $sophosRegPaths = @(
-            "HKLM:\SOFTWARE\Sophos\SavService\ThreatDetection\Exclusions",
-            "HKLM:\SOFTWARE\Sophos\SavService\Application\Exclusions",
-            "HKLM:\SOFTWARE\WOW6432Node\Sophos\SavService\ThreatDetection\Exclusions"
-        )
-        
+        # Sophos speichert Exclusions in Management\State\Namespaces\CORE\<timestamp>\exclusions
+        $coreBasePath = "HKLM:\SOFTWARE\Sophos\Management\State\Namespaces\CORE"
+
         $foundSophos = $false
-        
-        foreach ($regPath in $sophosRegPaths) {
-            if (Test-Path $regPath) {
+
+        # Prüfe ob Sophos installiert ist
+        if (Test-Path $coreBasePath) {
+            $foundSophos = $true
+
+            # Finde den aktuellen Timestamp-Ordner (neuesten nehmen)
+            $timestampFolders = Get-ChildItem -Path $coreBasePath -ErrorAction SilentlyContinue |
+                                Where-Object { $_.PSChildName -match '^\d+$' } |
+                                Sort-Object PSChildName -Descending
+
+            if ($timestampFolders) {
+                $latestFolder = $timestampFolders[0]
+                $exclusionsPath = Join-Path $latestFolder.PSPath "exclusions"
+
+                if (Test-Path $exclusionsPath) {
+                    Write-Host "  [Exclusions gefunden in: $($latestFolder.PSChildName)]" -ForegroundColor Gray
+
+                    # Alle exclusion_XXXXXX Einträge durchgehen
+                    Get-ChildItem -Path $exclusionsPath -ErrorAction SilentlyContinue |
+                        Where-Object { $_.PSChildName -like "exclusion_*" } |
+                        Sort-Object PSChildName | ForEach-Object {
+
+                        $properties = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+
+                        if ($properties -and $properties.path) {
+                            # Typ bestimmen (on-access Pfad vs. Prozess)
+                            $type = if ($properties.type -eq "process") {
+                                "Prozess"
+                            } elseif ($properties.type -eq "on-access") {
+                                # Prüfe ob es eine Dateierweiterung ist (*.ext)
+                                if ($properties.path -match '^\*\.\w+$') {
+                                    "Dateierweiterung"
+                                } else {
+                                    "Pfad"
+                                }
+                            } else {
+                                "Allgemein"
+                            }
+
+                            $source = if ($properties.source) { " ($($properties.source))" } else { "" }
+
+                            Write-Host "  [$type]$source $($properties.path)" -ForegroundColor Green
+
+                            $exclusions += [PSCustomObject]@{
+                                AVProgram = "Sophos Endpoint"
+                                Typ = $type
+                                Wert = $properties.path
+                                Quelle = $properties.source
+                            }
+                        }
+                    }
+                } else {
+                    Write-Host "  Keine Exclusions-Daten gefunden" -ForegroundColor Gray
+                }
+            }
+        }
+
+        # Legacy-Pfade für ältere Sophos-Versionen (optional)
+        $legacyPaths = @(
+            "HKLM:\SOFTWARE\Sophos\SavService\ThreatDetection\Exclusions",
+            "HKLM:\SOFTWARE\Sophos\SavService\Application\Exclusions"
+        )
+
+        foreach ($legacyPath in $legacyPaths) {
+            if (Test-Path $legacyPath) {
                 $foundSophos = $true
-                
-                # Unterordner durchgehen
-                Get-ChildItem -Path $regPath -ErrorAction SilentlyContinue | ForEach-Object {
-                    $exclusionPath = $_.PSPath
-                    $properties = Get-ItemProperty -Path $exclusionPath -ErrorAction SilentlyContinue
-                    
+                Write-Host "`n  [Legacy-Pfad gefunden: $legacyPath]" -ForegroundColor Yellow
+
+                Get-ChildItem -Path $legacyPath -ErrorAction SilentlyContinue | ForEach-Object {
+                    $properties = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+
                     if ($properties) {
-                        # Typ der Ausnahme ermitteln
                         $type = if ($properties.PSObject.Properties.Name -contains "Type") {
                             switch ($properties.Type) {
                                 1 { "Pfad" }
@@ -198,8 +254,7 @@ function Get-SophosExclusions {
                                 default { "Unbekannt" }
                             }
                         } else { "Pfad" }
-                        
-                        # Wert auslesen
+
                         $value = if ($properties.PSObject.Properties.Name -contains "Path") {
                             $properties.Path
                         } elseif ($properties.PSObject.Properties.Name -contains "Item") {
@@ -207,43 +262,74 @@ function Get-SophosExclusions {
                         } else {
                             $_.PSChildName
                         }
-                        
+
                         if ($value) {
                             Write-Host "  [$type] $value" -ForegroundColor Green
-                            
+
                             $exclusions += [PSCustomObject]@{
                                 AVProgram = "Sophos Endpoint"
                                 Typ = $type
                                 Wert = $value
+                                Quelle = "legacy"
                             }
                         }
                     }
                 }
             }
         }
-        
-        # Sophos CLI-Methode als Alternative
+
+        # Exploit Prevention Exclusions (separate Liste)
+        $exploitPreventionPath = "HKLM:\SOFTWARE\Sophos\Management\Policy\ExploitPreventionEx"
+        if (Test-Path $exploitPreventionPath) {
+            $exploitFolders = Get-ChildItem -Path $exploitPreventionPath -ErrorAction SilentlyContinue |
+                              Where-Object { $_.PSChildName -match '^\d+$' } |
+                              Sort-Object PSChildName -Descending
+
+            if ($exploitFolders) {
+                $latestExploitFolder = $exploitFolders[0]
+                $mitigationPath = Join-Path $latestExploitFolder.PSPath "mitigation_exclusions"
+
+                if (Test-Path $mitigationPath) {
+                    Write-Host "`n  [Exploit Prevention Exclusions:]" -ForegroundColor Yellow
+
+                    Get-ChildItem -Path $mitigationPath -ErrorAction SilentlyContinue |
+                        Where-Object { $_.PSChildName -like "exclusion_*" } | ForEach-Object {
+
+                        $properties = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+
+                        if ($properties -and $properties.value) {
+                            $mitigation = if ($properties.mitigation) { " [$($properties.mitigation)]" } else { "" }
+                            Write-Host "  [Exploit Prevention]$mitigation $($properties.value)" -ForegroundColor Cyan
+
+                            $exclusions += [PSCustomObject]@{
+                                AVProgram = "Sophos Endpoint"
+                                Typ = "Exploit Prevention"
+                                Wert = $properties.value
+                                Quelle = "exploit-prevention"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        # Sophos CLI-Info
         $sophosCLI = "C:\Program Files\Sophos\Endpoint Defense\SEDcli.exe"
         if (Test-Path $sophosCLI) {
             $foundSophos = $true
-            Write-Host "`n  [Sophos CLI gefunden - manuelle Prüfung möglich]" -ForegroundColor Yellow
-            Write-Host "  Befehl: & '$sophosCLI' exclusions list" -ForegroundColor Gray
+            # SEDcli hat keine exclusions list Funktion, nur Tamper Protection Management
         }
-        
-        # Alternative: Sophos SAVAdminService
-        $savCLI = "C:\Program Files (x86)\Sophos\Sophos Anti-Virus\SAVAdminService.exe"
-        if (Test-Path $savCLI) {
-            $foundSophos = $true
-        }
-        
+
         if (-not $foundSophos) {
             Write-Host "  Sophos Endpoint wurde nicht gefunden oder ist nicht installiert" -ForegroundColor Yellow
         } elseif ($exclusions.Count -eq 0) {
             Write-Host "  Keine Ausnahmen konfiguriert oder keine Leserechte" -ForegroundColor Gray
+        } else {
+            Write-Host "`n  [Gesamt: $($exclusions.Count) Ausnahmen gefunden]" -ForegroundColor Green
         }
-        
+
         return $exclusions
-        
+
     } catch {
         Write-Host "`n  Fehler beim Abrufen der Sophos-Ausnahmen: $($_.Exception.Message)" -ForegroundColor Red
         return @()
