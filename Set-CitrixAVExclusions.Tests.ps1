@@ -401,15 +401,15 @@ Describe "Set-CitrixAVExclusions.ps1 - Documentation Quality" {
         }
 
         It "Should show VDA configuration example" {
-            $scriptContent | Should -Match '\.EXAMPLE.*VDA'
+            $scriptContent | Should -Match '(?s)\.EXAMPLE.*?VDA'
         }
 
         It "Should show DeliveryController configuration example" {
-            $scriptContent | Should -Match '\.EXAMPLE.*DeliveryController'
+            $scriptContent | Should -Match '(?s)\.EXAMPLE.*?DeliveryController'
         }
 
         It "Should show 'All' configuration example" {
-            $scriptContent | Should -Match '\.EXAMPLE.*All'
+            $scriptContent | Should -Match '(?s)\.EXAMPLE.*?-ComponentType All'
         }
     }
 }
